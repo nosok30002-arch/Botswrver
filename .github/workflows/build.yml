@@ -1,11 +1,11 @@
 
-name: Build TeaPython Python 3.10
+name: Build TeaPython 3.10 APK
 
 on:
   workflow_dispatch:
-
-permissions:
-  contents: read
+  push:
+    branches:
+      - main
 
 jobs:
   build:
@@ -15,78 +15,41 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check ZIP archive
-        run: |
-          ZIP="TeaPython_Python_3.10.zip"
-
-          if [ ! -f "$ZIP" ]; then
-            echo "ERROR: $ZIP not found!"
-            echo "Files in repository:"
-            ls -la
-            exit 1
-          fi
-
-      - name: Unpack ZIP
-        run: |
-          mkdir -p source
-          unzip -q "TeaPython_Python_3.10.zip" -d source
-
-          echo "Archive extracted:"
-          find source -maxdepth 3 -type f | head -100
-
-      - name: Find Android project
-        run: |
-          SETTINGS=$(find source -type f \( \
-            -name "settings.gradle" -o \
-            -name "settings.gradle.kts" \
-          \) -print -quit)
-
-          if [ -z "$SETTINGS" ]; then
-            echo "ERROR: Gradle settings file not found!"
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$SETTINGS")
-
-          if [ ! -f "$PROJECT_DIR/gradlew" ]; then
-            echo "ERROR: gradlew not found in $PROJECT_DIR"
-            exit 1
-          fi
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project found: $PROJECT_DIR"
-
-      - name: Set up Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
+
+      - name: Find and extract ZIP
+        run: |
+          ZIP=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "ZIP archive not found!"
+            exit 1
+          fi
+          mkdir project
+          unzip -q "$ZIP" -d project
+          echo "Extracted: $ZIP"
+
+      - name: Locate Gradle project
+        run: |
+          GRADLE_FILE=$(find project -name settings.gradle -o -name settings.gradle.kts | head -n 1)
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "Gradle project not found!"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$GRADLE_FILE")" >> "$GITHUB_ENV"
 
       - name: Build APK
         run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-
-      - name: Collect APK
-        run: |
-          mkdir -p result
-
-          find "$PROJECT_DIR" -type f \
-            -path "*/build/outputs/apk/debug/*.apk" \
-            -exec cp {} result/ \;
-
-          if [ -z "$(ls -A result)" ]; then
-            echo "ERROR: APK was not generated!"
-            exit 1
-          fi
-
-          ls -lh result
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: TeaPython-Python-3.10-APK
-          path: result/*.apk
+          path: project/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 7
